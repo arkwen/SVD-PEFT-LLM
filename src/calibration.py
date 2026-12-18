@@ -70,16 +70,27 @@ class ActivationStatsCollector:
             if remaining <= 0:
                 return
 
-            # Slice on the source device before transferring to CPU.
-            flat = flat[:remaining].to(device="cpu", dtype=torch.float32)
+            # Keep the activation tensor on its source device for the cheap
+            # diagonal reduction; only the resulting feature vector is copied
+            # to CPU. This avoids transferring billions of activation values.
+            flat = flat[:remaining]
             if flat.numel() == 0:
                 return
+            token_count = flat.shape[0]
 
             if self.covariance_mode == "diagonal":
-                state["sum_sq"].add_(flat.square().sum(dim=0))
+                partial_sum = torch.zeros(
+                    in_features, dtype=torch.float32, device=flat.device
+                )
+                for chunk in flat.split(2048, dim=0):
+                    partial_sum.add_(
+                        chunk.to(dtype=torch.float32).square().sum(dim=0)
+                    )
+                state["sum_sq"].add_(partial_sum.to(device="cpu"))
             else:
-                state["gram"].add_(flat.T @ flat)
-            state["count"] += flat.shape[0]
+                flat_cpu = flat.to(device="cpu", dtype=torch.float32)
+                state["gram"].add_(flat_cpu.T @ flat_cpu)
+            state["count"] += token_count
 
         return hook
 
@@ -250,7 +261,7 @@ def collect_activation_statistics(
             for input_ids in tqdm(batches, desc="Collecting activation statistics"):
                 input_ids = input_ids.to(input_device)
                 attention_mask = torch.ones_like(input_ids)
-                model(input_ids=input_ids, attention_mask=attention_mask)
+                model(input_ids=input_ids, attention_mask=attention_mask, use_cache=False)
     finally:
         collector.remove()
         model.train(was_training)
