@@ -148,7 +148,9 @@ class ActivationStatsCollector:
                 }
                 continue
 
-            covariance = state["gram"] / count
+            # Normalize the Gram matrix in-place to avoid a second dense copy.
+            covariance = state["gram"]
+            covariance.div_(count)
             covariance.diagonal().add_(self.eps)
             chol, info = torch.linalg.cholesky_ex(covariance)
             if int(info.max().item()) == 0:
