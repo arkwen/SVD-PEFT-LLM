@@ -55,7 +55,7 @@ class ActivationStatsCollector:
         self._handles: List[Any] = []
         self._accumulators: Dict[str, Dict[str, Any]] = {}
 
-    def _make_hook(self, name: str, in_features: int):
+    def _make_hook(self, name: str, in_features: int) -> Any:
         def hook(_module: nn.Module, inputs: tuple[Any, ...], _output: Any) -> None:
             if not inputs or not isinstance(inputs[0], torch.Tensor):
                 return
@@ -168,6 +168,11 @@ class ActivationStatsCollector:
                     "count": count,
                     "in_features": covariance.shape[0],
                 }
+
+            # The factor is sufficient for compression; release the dense
+            # Gram matrix so full-covariance mode does not retain both copies.
+            del state["gram"]
+            del covariance
 
         return {
             "metadata": {
