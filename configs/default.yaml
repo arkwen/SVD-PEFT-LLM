@@ -1,0 +1,70 @@
+project:
+  name: SVD-PEFT-LLM
+  seed: 42
+  output_dir: artifacts
+
+model:
+  name: Qwen/Qwen2.5-0.5B
+  revision: main
+  trust_remote_code: false
+  torch_dtype: float16
+  device_map: auto
+  low_cpu_mem_usage: true
+
+calibration:
+  dataset_name: wikitext
+  dataset_config: wikitext-2-raw-v1
+  split: train
+  num_samples: 128
+  sequence_length: 256
+  batch_size: 1
+  covariance_mode: diagonal  # diagonal (memory efficient) or full (O(d_in^2) per layer)
+  max_tokens_per_layer: 32768
+  eps: 1.0e-5
+  stats_path: artifacts/calibration_stats.pt
+
+compression:
+  # Explicit rank takes precedence when not null.
+  rank: null
+  target_compression_ratio: 4.0
+  min_rank: 8
+  svd_device: cpu
+  exclude_modules:
+    - lm_head
+    - embed_tokens
+  compressed_state_path: artifacts/compressed/model_state.pt
+  manifest_path: artifacts/compressed/compression_manifest.json
+
+finetuning:
+  enabled: false
+  method: lora
+  rank: 8
+  alpha: 16
+  dropout: 0.05
+  learning_rate: 0.0002
+  weight_decay: 0.01
+  num_train_epochs: 1
+  per_device_train_batch_size: 1
+  gradient_accumulation_steps: 8
+  max_seq_length: 512
+  target_modules:
+    - q_proj
+    - k_proj
+    - v_proj
+    - o_proj
+    - gate_proj
+    - up_proj
+    - down_proj
+  output_dir: artifacts/recovery_adapter
+
+evaluation:
+  dataset_name: wikitext
+  dataset_config: wikitext-2-raw-v1
+  split: test
+  max_samples: 128
+  sequence_length: 512
+  batch_size: 1
+  warmup_steps: 5
+  timed_steps: 30
+  max_new_tokens: 128
+  results_path: artifacts/evaluation.json
